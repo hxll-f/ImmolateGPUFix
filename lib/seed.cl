@@ -45,12 +45,13 @@ seed s_new_c8(char8 str_seed) {
 char s_char_at(seed* s, int c) {
     return SEEDCHARS[s->data[c]];
 }
+// The seed space is bijective base-35: ""=0, "1"=1, ... "Z"=35, "11"=36, "12"=37.
+// (Plain base-35 does not work here - there is no zero digit, so every length is
+// a fresh range rather than a prefix of the next.)
 long s_tell(seed* s) {
     long loc = 0;
-    long mult = 0;
     for (int i = 0; i < s->len; i++) {
-        loc += s->data[i]*mult;
-        mult *= NUM_CHARS;
+        loc = loc*NUM_CHARS + (s->data[i] + 1);
     }
     return loc;
 }
@@ -81,21 +82,21 @@ void s_next(seed* s) {
     s->len += carry;
 }
 void s_skip(seed* s, long n) {
-    int carry = 0;
-    int i = s->len - 1;
-    int j = 0;
-    ulong8 data = 0;
-    while(n > 0 || carry || j < s->len){
-        int sum = carry + (n % NUM_CHARS);
-        sum += s->data[i * (i >= 0)] * (i >= 0) + -1 * (i < 0); //Branchless equivalent of if(i >= 0) {sum += s->data[i];} else {sum--;}
-        data[j] = sum % NUM_CHARS;
-        carry = sum >= NUM_CHARS;
-        n /= NUM_CHARS;
-        i--;
-        j++;
+    // Convert to the bijective base-35 index, advance by n, convert back. O(log n),
+    // and - unlike the previous branchless digit-wise version - injective: that one
+    // mapped every exact multiple of NUM_CHARS onto an already-visited seed, so any
+    // seed containing 'Z' was skipped entirely while others were searched twice.
+    long v = s_tell(s) + n;
+    ulong8 d = 0;
+    int L = 0;
+    while (v > 0 && L < 8) {   // L < 8 guards the ulong8; 35+35^2+...+35^8 is the whole space
+        v--;
+        d[L] = v % NUM_CHARS;
+        v /= NUM_CHARS;
+        L++;
     }
-    s->len += (j - s->len) * (s->len <= j);
-    for(int x = 0; x < s->len; x++){
-        s->data[s->len-1-x] = data[x];
+    s->len = L;
+    for (int x = 0; x < L; x++) {
+        s->data[L-1-x] = d[x];
     }
 }
