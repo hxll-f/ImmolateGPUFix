@@ -47,6 +47,29 @@ The cause is FMA contraction collapsing `a*b + c` inside `pseudohash()`, which d
 
 This bug is present in upstream and affects **any** NVIDIA GPU search, not just large filters. Verified not to be caused by the other changes here: the divergence is identical at `TEXT_MAX=256` and `TEXT_MAX=64`, and `pow`/`round`/`sqrt` are bit-identical between the two backends.
 
+## Also fixed: seeds containing `Z` were never searched
+
+`s_skip()` — how each thread jumps to its starting seed — was **not injective**. The branchless version introduced upstream in `d6dafdb` (PR #30, "branchless-seeding") maps every exact multiple of 35 onto an already-visited seed, so the searcher visited some seeds twice and **never visited others at all**. Any seed containing `Z` was unreachable.
+
+Against the `s_next` loop it replaced, from seed `"1"` over 65536 skips:
+
+| Implementation | Distinct | Duplicates |
+| --- | --- | --- |
+| old `s_next` loop | 65536 | **0** |
+| branchless (`d6dafdb`) | 62491 | **3045** (`"Z1"` collapses to `"1"`) |
+
+The loss scales with thread count, since thread *i* starts at `s_skip(base, i)` and global size is `g²`:
+
+| `-g` | 8 | 16 | 32 | 64 | 128 | 256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| duplicate thread starts | 1 | 7 | 29 | 219 | 910 | **4830** (7.4 %) |
+
+On an RTX 3060 at `-g 256` this silently dropped a real hit from a 200,000-seed range; at `-g 128` a 5,000-seed sweep covered only 4,722 distinct seeds.
+
+The seed space is **bijective** base-35 (`""`=0, `"1"`=1, `"Z"`=35, `"11"`=36) — plain base-35 does not apply, because there is no zero digit. The fix converts to that index, adds *n*, and converts back: still O(log n), and injective.
+
+Verified to reproduce the `s_next` reference exactly (0 mismatches over 20,000 skips from each of `"1"`, `"Z"`, `"19"`, `"ZZ"`, `"ABC"`) and to be fully injective over 200,000 seeds. On GPU a 5,000-seed sweep now covers **5000/5000** distinct seeds at `-g` 16, 128 and 256, surfacing 278 `Z` seeds that were previously unreachable. Per-seed scoring is unchanged.
+
 ## Measurements
 
 RTX 3060, cold builds (`CUDA_CACHE_DISABLE=1`). The test filter lives on the [`Testing`](../../tree/Testing) branch.
@@ -101,7 +124,20 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 ./build/Immolate -f <filter> -p <platform> -d 0 -n 100000000 -c 90 -g 256
 ```
 
-Do **not** set `CUDA_CACHE_DISABLE` in normal use; that is for cold-build measurement only. With NVIDIA's compute cache enabled, rebuilding an unchanged kernel takes ~0.015 s. On a large GPU (e.g. A100, 108 SMs) compare `-g 256` against `-g 512`.
+Do **not** set `CUDA_CACHE_DISABLE` in normal use; that is for cold-build measurement only. With NVIDIA's compute cache enabled, rebuilding an unchanged kernel takes ~0.015 s.
+
+### Choosing `-g`
+
+`-g` sets the OpenCL **work-group size** (`localSize = g`, `globalSize = g*g`), so it is bounded by the *kernel's* maximum work-group size — not the device's. This kernel uses tens of KB of private memory per work-item, so its limit is much lower than the device advertises: on an RTX 3060 the device reports 1024, but the kernel maximum is **256**, and `-g 512` fails with `CL_OUT_OF_RESOURCES` (-5).
+
+Check before choosing a value on any new GPU:
+
+```sh
+gcc -O2 -o kinfo tools/kinfo.c -lOpenCL
+./kinfo -p <platform> -d <device> -f <filter>
+```
+
+Use the reported *kernel* maximum, preferably a multiple of the reported preferred multiple (typically 32).
 
 ## Branches
 
