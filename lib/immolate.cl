@@ -1,5 +1,6 @@
 // Based on C++ program by 00001H and MathIsFun_
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
+#pragma OPENCL FP_CONTRACT OFF
 #ifndef GAME_VERSION
     #define VER1 1
     #define VER2 0
@@ -7,6 +8,10 @@
     #define VER4 6 //1.0.1f
     #define GAME_VERSION
 #endif
+#ifndef IMMOLATE_NOINLINE
+    #define IMMOLATE_NOINLINE __attribute__((noinline))
+#endif
+
 #include "lib/util.cl" // Contains utility functions
 #include "lib/seed.cl" // Contains seed/seed list info
 #include "lib/items.cl" // Contains item enums, lists, helper functions

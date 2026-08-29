@@ -1,0 +1,80 @@
+diff --git a/lib/debug.cl b/lib/debug.cl
+index 0530300..38df6db 100644
+--- a/lib/debug.cl
++++ b/lib/debug.cl
+@@ -1,4 +1,4 @@
+-void print_item(item i) {
++IMMOLATE_NOINLINE void print_item(item i) {
+     switch(i) {
+         case RETRY: printf("RETRY"); break;
+         case J_BEGIN: printf("J BEGIN"); break;
+diff --git a/lib/immolate.cl b/lib/immolate.cl
+index c0832e8..28e98f6 100644
+--- a/lib/immolate.cl
++++ b/lib/immolate.cl
+@@ -1,5 +1,6 @@
+ // Based on C++ program by 00001H and MathIsFun_
+ #pragma OPENCL EXTENSION cl_khr_fp64 : enable
++#pragma OPENCL FP_CONTRACT OFF
+ #ifndef GAME_VERSION
+     #define VER1 1
+     #define VER2 0
+@@ -7,6 +8,10 @@
+     #define VER4 6 //1.0.1f
+     #define GAME_VERSION
+ #endif
++#ifndef IMMOLATE_NOINLINE
++    #define IMMOLATE_NOINLINE __attribute__((noinline))
++#endif
++
+ #include "lib/util.cl" // Contains utility functions
+ #include "lib/seed.cl" // Contains seed/seed list info
+ #include "lib/items.cl" // Contains item enums, lists, helper functions
+diff --git a/lib/instance.cl b/lib/instance.cl
+index 75ad75f..269fa70 100644
+--- a/lib/instance.cl
++++ b/lib/instance.cl
+@@ -38,7 +38,7 @@ instance i_new(seed s) {
+     inst.params = params;
+     return inst;
+ }
+-double get_node_child(instance* inst, ntype nts[], int ids[], int num) {
++IMMOLATE_NOINLINE double get_node_child(instance* inst, ntype nts[], int ids[], int num) {
+     double temp = 0; // will store value set to node, which has some post-processing at the end
+     int node_id = -1;
+     // Check if node exists
+diff --git a/lib/util.cl b/lib/util.cl
+index bcbcf08..d40cce1 100644
+--- a/lib/util.cl
++++ b/lib/util.cl
+@@ -1,10 +1,19 @@
+ // Pseudohash
++// TEXT_MAX is sized to the longest string this engine can actually build, not
++// to a round number: get_node_child() concatenates type(<=24) + source(<=5) +
++// ante(<=6) + resample("_resample"+digits, <=15) + seed(8) = 58 chars + NUL.
++// Keeping `text` at 68 bytes instead of 260 is what makes NVIDIA's OpenCL JIT
++// tractable, and it roughly doubles GPU occupancy. Override with -DTEXT_MAX=...
++// if you ever add a longer node string (see type_str/source_str in lib/cache.cl).
++#ifndef TEXT_MAX
++    #define TEXT_MAX 64
++#endif
+ typedef struct Text {
+-    char str[256];
++    char str[TEXT_MAX];
+     int len;
+ } text;
+ 
+-inline text init_text(__constant char* str, int len) {
++static inline text init_text(__constant char* str, int len) {
+     text t;
+     for (int i = 0; i < len; i++){
+         t.str[i] = str[i];
+@@ -13,7 +22,7 @@ inline text init_text(__constant char* str, int len) {
+     t.str[t.len] = '\0';
+     return t;
+ }
+-inline void set_text_length(text* t, int len) {
++static inline void set_text_length(text* t, int len) {
+     t->len = len;
+     t->str[t->len] = '\0';
+ }

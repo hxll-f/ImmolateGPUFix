@@ -38,7 +38,7 @@ instance i_new(seed s) {
     inst.params = params;
     return inst;
 }
-double get_node_child(instance* inst, ntype nts[], int ids[], int num) {
+IMMOLATE_NOINLINE double get_node_child(instance* inst, ntype nts[], int ids[], int num) {
     double temp = 0; // will store value set to node, which has some post-processing at the end
     int node_id = -1;
     // Check if node exists

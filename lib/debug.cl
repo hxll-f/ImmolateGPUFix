@@ -1,4 +1,4 @@
-void print_item(item i) {
+IMMOLATE_NOINLINE void print_item(item i) {
     switch(i) {
         case RETRY: printf("RETRY"); break;
         case J_BEGIN: printf("J BEGIN"); break;

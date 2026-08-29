@@ -586,7 +586,7 @@ item next_boss(instance* inst, int ante) {
 }
 
 // Bubble sort, feel free to change it to something faster that works
-#ifdef __NV_CL_C_VERSION
+#if defined(__NV_CL_C_VERSION) || (defined(__OPENCL_C_VERSION__) && __OPENCL_C_VERSION__ >= 200)
 void sort_deck(__generic item array[], int arrayLength) {
 #else
 void sort_deck(item array[], int arrayLength) {
@@ -609,7 +609,7 @@ void init_erratic_deck(instance* inst) {
 
     sort_deck(inst->params.deckCards, inst->params.deckSize);
 }
-#ifdef __NV_CL_C_VERSION
+#if defined(__NV_CL_C_VERSION) || (defined(__OPENCL_C_VERSION__) && __OPENCL_C_VERSION__ >= 200)
 void copy_cards(__generic item to[], __constant item from[]) {
 #else
 void copy_cards(item to[], __constant item from[]) {

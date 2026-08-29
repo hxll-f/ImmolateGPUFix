@@ -1,10 +1,19 @@
 // Pseudohash
+// TEXT_MAX is sized to the longest string this engine can actually build, not
+// to a round number: get_node_child() concatenates type(<=24) + source(<=5) +
+// ante(<=6) + resample("_resample"+digits, <=15) + seed(8) = 58 chars + NUL.
+// Keeping `text` at 68 bytes instead of 260 is what makes NVIDIA's OpenCL JIT
+// tractable, and it roughly doubles GPU occupancy. Override with -DTEXT_MAX=...
+// if you ever add a longer node string (see type_str/source_str in lib/cache.cl).
+#ifndef TEXT_MAX
+    #define TEXT_MAX 64
+#endif
 typedef struct Text {
-    char str[256];
+    char str[TEXT_MAX];
     int len;
 } text;
 
-inline text init_text(__constant char* str, int len) {
+static inline text init_text(__constant char* str, int len) {
     text t;
     for (int i = 0; i < len; i++){
         t.str[i] = str[i];
@@ -13,7 +22,7 @@ inline text init_text(__constant char* str, int len) {
     t.str[t.len] = '\0';
     return t;
 }
-inline void set_text_length(text* t, int len) {
+static inline void set_text_length(text* t, int len) {
     t->len = len;
     t->str[t->len] = '\0';
 }
