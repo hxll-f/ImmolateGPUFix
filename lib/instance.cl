@@ -39,29 +39,17 @@ instance i_new(seed s) {
     return inst;
 }
 IMMOLATE_NOINLINE double get_node_child(instance* inst, ntype nts[], int ids[], int num) {
-    double temp = 0; // will store value set to node, which has some post-processing at the end
     int node_id = -1;
-    // Check if node exists
+    // Check if node exists - one integer compare per cached node
+    ulong key = node_key(nts, ids, num);
     for (int i = 0; i < inst->rngCache.nextFreeNode; i++) {
-        if (num != inst->rngCache.nodes[i].depth) continue;
-        bool good = true;
-        for (int n = 0; n < num; n++) {
-            if (nts[n] != inst->rngCache.nodes[i].nodeTypes[n]) {
-                good = false;
-                break;
-            }
-            if (ids[n] != inst->rngCache.nodes[i].nodeValues[n]) {
-                good = false;
-                break;
-            }
-        }
-        if (good) {
+        if (inst->rngCache.nodes[i].key == key) {
             node_id = i;
             break;
         }
     }
     if (node_id == -1) {
-        node_id = init_node(&(inst->rngCache),nts,ids,num);
+        node_id = init_node(&(inst->rngCache), key);
         text phvalue = node_str(nts[0],ids[0]);
         for (int i = 1; i < num; i++) {
             phvalue = text_concat(phvalue, node_str(nts[i],ids[i]));

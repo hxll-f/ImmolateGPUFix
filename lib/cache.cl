@@ -160,12 +160,31 @@ text resample_str(int x) {
     }
 }
 
+// A node's identity is its (nodeType, value) sequence plus its depth. Packing
+// that into one 64-bit key takes rnginfo from 48 bytes to 16, which cuts the
+// per-work-item cache by 2/3, and turns the cache lookup in get_node_child()
+// from a nested loop into a single integer compare.
+//
+// Layout: 4 slots of 15 bits (2 bits nodeType, 13 bits value) + 4 bits depth.
+// 13 bits caps a node value at 8191; the real maxima are rtype 39, rsrc 24,
+// ante single digits and resample counts bounded by the item-list length, so
+// there is ample headroom. Raising any of those past 8191 would alias keys.
+#define NODE_VALUE_BITS 13
+#define NODE_SLOT_BITS  15
 typedef struct RNGInfo {
-    ntype nodeTypes[4];
-    int nodeValues[4];
-    int depth;
+    ulong key;
     double rngState;
 } rnginfo;
+
+ulong node_key(ntype nts[], int ids[], int num) {
+    ulong k = (ulong)num << 60;
+    for (int i = 0; i < num; i++) {
+        ulong slot = (((ulong)nts[i] & 0x3) << NODE_VALUE_BITS)
+                   | ((ulong)ids[i] & ((1UL << NODE_VALUE_BITS) - 1));
+        k |= slot << (NODE_SLOT_BITS * i);
+    }
+    return k;
+}
 
 typedef struct Cache {
     #ifdef CACHE_SIZE
@@ -185,12 +204,8 @@ text node_str(ntype nt, int x) {
         case N_Resample: return resample_str(x);
     }
 }
-int init_node(cache* c, ntype nodeTypes[], int nodeValues[], int depth) {
-    for (int i = 0; i < depth; i++) {
-        c->nodes[c->nextFreeNode].nodeTypes[i] = nodeTypes[i];
-        c->nodes[c->nextFreeNode].nodeValues[i] = nodeValues[i];
-    }
-    c->nodes[c->nextFreeNode].depth = depth;
+int init_node(cache* c, ulong key) {
+    c->nodes[c->nextFreeNode].key = key;
     c->nextFreeNode++;
     return c->nextFreeNode-1;
 };
